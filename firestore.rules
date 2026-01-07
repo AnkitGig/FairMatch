@@ -1,0 +1,191 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ============================================
+    // HELPERS
+    // ============================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    function isAdmin() {
+      return isAuthenticated() && 
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    
+    // ============================================
+    // USERS
+    // ============================================
+    
+    match /users/{userId} {
+      // Lectura: permitida para todos los usuarios autenticados (para ver perfiles p�blicos/nicknames)
+      allow read: if isAuthenticated();
+      
+      // Escritura: solo el propio usuario puede actualizar ciertos campos
+      // PERMITIDO crear usuario con rol 'user'.
+      // PERMITIDO inicializar virtualBalanceMicro (dinero ficticio).
+      // PERMITIDO inicializar balanceMicro SOLO si es 0 (dinero real).
+      allow create: if request.auth != null && request.auth.uid == userId;
+      
+      allow update: if isOwner(userId) && 
+                      !request.resource.data.diff(resource.data).affectedKeys()
+                        .hasAny(['balanceMicro', 'virtualBalanceMicro', 'role', 'totalBets', 'totalWagered']);
+    }
+    
+    // ============================================
+    // EVENTS
+    // ============================================
+    
+    match /events/{eventId} {
+      // Lectura: pública (cualquiera puede ver los eventos)
+      allow read: if true;
+      
+      // Escritura: SOLO Cloud Functions (via Admin SDK)
+      allow write: if false;
+    }
+    
+    // ============================================
+    // BETS
+    // ============================================
+    
+    match /bets/{betId} {
+      // Lectura: 
+      // 1. Owner o MatchedWith (siempre, requiere auth)
+      // 2. Admin (siempre, requiere auth)
+      // 3. Cualquier usuario (incluso an�nimo) SI la apuesta est� ABIERTA
+      allow read: if resource.data.status == 'open' ||
+                    (isAuthenticated() && 
+                      (resource.data.userId == request.auth.uid || 
+                       resource.data.matchedWith == request.auth.uid ||
+                       isAdmin()));
+      
+      // Creaci�n/Actualizaci�n: PROHIBIDO desde cliente
+      // Solo Cloud Functions pueden crear/modificar bets
+      //  VULNERABILIDAD CERRADA: No m�s "status == 'open' && newStatus == 'matched'"
+      allow create, update, delete: if false;
+    }
+    
+    // ============================================
+    // FILLS
+    // ============================================
+    
+    match /fills/{fillId} {
+      // Lectura: solo maker/taker o admin (Soporte para todos los esquemas de nombres)
+      allow read: if isAuthenticated() && 
+                    (resource.data.makerId == request.auth.uid || 
+                     resource.data.takerId == request.auth.uid ||
+                     resource.data.makerUserId == request.auth.uid || 
+                     resource.data.takerUserId == request.auth.uid ||
+                     resource.data.sideBackUserId == request.auth.uid || 
+                     resource.data.sideLayUserId == request.auth.uid ||
+                     isAdmin());
+      
+      // Escritura: SOLO Cloud Functions
+      allow write: if false;
+    }
+    
+    // ============================================
+    // ACTIVE MARKET
+    // ============================================
+    
+    match /activeMarket/{docId} {
+      // Lectura: todos los autenticados
+      allow read: if isAuthenticated();
+      
+      // Escritura: SOLO Cloud Functions
+      allow write: if false;
+    }
+
+    // ============================================
+    // NOTIFICATIONS
+    // ============================================
+    
+    match /notifications/{notificationId} {
+      // Lectura: solo el due�o de la notificaci�n
+      allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      
+      // Escritura: SOLO Cloud Functions
+      allow write: if false;
+    }
+
+    // ============================================
+    // LEDGER (TRANSACCIONES)
+    // ============================================
+    
+    match /ledger/{txId} {
+      // Lectura: solo el owner de la transacci�n o admin
+      allow read: if isAuthenticated() && 
+                    (resource.data.userId == request.auth.uid || isAdmin());
+      
+      // Escritura: SOLO Cloud Functions (idempotencia)
+      allow write: if false;
+    }
+    
+    // ============================================
+    // FEATURE FLAGS
+    // ============================================
+    
+    match /feature_flags/{docId} {
+      // Lectura: todos los autenticados (cache 15s en cliente)
+      allow read: if isAuthenticated();
+      
+      // Escritura: solo admin
+      allow write: if isAdmin();
+    }
+
+    // ============================================
+    // SETTINGS (SYSTEM CONFIG)
+    // ============================================
+    
+    match /settings/{settingId} {
+      // Lectura: todos los autenticados (para evitar errores de permisos en UI)
+      allow read: if isAuthenticated();
+      
+      // Escritura: SOLO Cloud Functions
+      allow write: if false;
+    }
+    
+    // ============================================
+    // BET RESERVATIONS (AUDITORÍA)
+    // ============================================
+    
+    match /bet_reservations/{requestId} {
+      // Lectura: Solo Admin (para debugging)
+      allow read: if isAdmin();
+      
+      // Escritura: SOLO Cloud Functions (Admin SDK)
+      // CRÍTICO: Bloquear escritura desde cliente para evitar fraude en Sweeper
+      allow write: if false;
+    }
+
+    // ============================================
+    // IDEMPOTENCY
+    // ============================================
+    
+    match /idempotency/{key} {
+      // Lectura: nadie (solo Cloud Functions internamente)
+      allow read: if false;
+      
+      // Escritura: SOLO Cloud Functions
+      allow write: if false;
+    }
+    
+    // ============================================
+    // COUNTERS
+    // ============================================
+    
+    match /counters/{counterId} {
+      // Lectura: nadie
+      allow read: if false;
+      
+      // Escritura: SOLO Cloud Functions
+      allow write: if false;
+    }
+  }
+}

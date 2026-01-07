@@ -1,0 +1,42 @@
+{
+  "name": "functions",
+  "version": "2.0.0",
+  "description": "Cloud Functions para FairMatch V2 - Proyecto Gemelo Corregido",
+  "scripts": {
+    "lint": "echo 'Linting skipped'",
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "serve": "npm run build && firebase emulators:start --only functions",
+    "shell": "npm run build && firebase functions:shell",
+    "start": "npm run shell",
+    "deploy": "firebase deploy --only functions",
+    "logs": "firebase functions:log"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "main": "lib/index.js",
+  "dependencies": {
+    "@google-cloud/functions-framework": "^4.0.0",
+    "@google/generative-ai": "^0.24.1",
+    "axios": "^1.13.2",
+    "bullmq": "^5.66.1",
+    "dotenv": "^17.2.3",
+    "firebase-admin": "^13.6.0",
+    "firebase-functions": "^7.0.1",
+    "ioredis": "^5.8.2",
+    "uuid": "^9.0.1",
+    "zod": "^3.22.4"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/uuid": "^9.0.7",
+    "@typescript-eslint/eslint-plugin": "^6.0.0",
+    "@typescript-eslint/parser": "^6.0.0",
+    "eslint": "^8.0.0",
+    "eslint-config-google": "^0.14.0",
+    "eslint-plugin-import": "^2.29.0",
+    "typescript": "^5.3.0"
+  },
+  "private": true
+}

@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "RapidAPI Hub - TheRundown": {
+      "command": "npx",
+      "args": [
+        "mcp-remote",
+        "https://mcp.rapidapi.com",
+        "--header",
+        "x-api-host: therundown-therundown-v1.p.rapidapi.com",
+        "--header",
+        "x-api-key: 92e673455bmsh699edb1c8ed005ep1f5450jsn73e862286d28"
+      ]
+    }
+  }
+}

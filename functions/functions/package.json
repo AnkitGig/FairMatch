@@ -1,0 +1,9 @@
+{
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "firebase-functions": "^7.0.0"
+  },
+  "devDependencies": {
+    "dotenv": "^17.2.3"
+  }
+}
