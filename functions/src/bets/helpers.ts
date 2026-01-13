@@ -96,7 +96,8 @@ export const fillBetSchema = z.object({
 
 export function setCorsHeaders(req: functions.https.Request, res: any) {
   const origin = (req.headers.origin || '').toString();
-  if (CORS_WHITELIST.has(origin)) {
+  const isLocalhost = origin.startsWith('http://localhost:') || origin.startsWith('http://127.0.0.1:');
+  if (CORS_WHITELIST.has(origin) || isLocalhost) {
     res.set('Access-Control-Allow-Origin', origin);
   }
   res.set('Access-Control-Allow-Methods', 'POST, OPTIONS');

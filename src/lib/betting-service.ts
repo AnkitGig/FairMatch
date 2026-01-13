@@ -7,8 +7,10 @@ import { v4 as uuidv4 } from 'uuid';
 
 // URL de la Cloud Function V2 (Cloud Run)
 // ✅ VERIFICADO: URL obtenida de `firebase functions:list`
-const CREATE_BET_URL = import.meta.env.VITE_API_URL_CREATE_BET || 'https://createbetv2-codqmyfvjq-uc.a.run.app';
-const FILL_BET_URL = import.meta.env.VITE_API_URL_FILL_BET || 'https://fillbetv2-codqmyfvjq-uc.a.run.app';
+const CREATE_BET_URL = (import.meta.env.VITE_API_URL_CREATE_BET || 'https://createbetv2-codqmyfvjq-uc.a.run.app')
+  .replace(/\/api\/createBet\b/i, '/createBetV2');
+const FILL_BET_URL = (import.meta.env.VITE_API_URL_FILL_BET || 'https://fillbetv2-codqmyfvjq-uc.a.run.app')
+  .replace(/\/api\/fillBet\b/i, '/fillBetV2');
 
 export interface CreateBetData {
   eventId: string;

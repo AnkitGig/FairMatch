@@ -58,6 +58,9 @@ export { syncEventsFromOddsApi as syncEvents } from './cron/syncEvents';
 export { onEventStatusUpdate } from './triggers/eventTriggers';
 export { sweeper } from './cron/sweeper';
 
+// Event Resolution (Manual/Admin)
+export { resolveMarket } from './events/resolveMarket';
+
 // Payments
 export { createDeposit, nowPaymentsWebhook, requestWithdrawal } from './payments/nowpayments';
 
