@@ -25,6 +25,10 @@ export default function WalletModal() {
   const [hasTronLink, setHasTronLink] = useState(false);
   const [tronAddress, setTronAddress] = useState<string>('');
   const [tronConnecting, setTronConnecting] = useState(false);
+  const [tronWalletType, setTronWalletType] = useState<string>('');
+  const [hasMetaMask, setHasMetaMask] = useState(false);
+  const [bscAddress, setBscAddress] = useState<string>('');
+  const [bscConnecting, setBscConnecting] = useState(false);
 
   // Balance en tiempo real desde Firestore
   const { balanceMicro } = useUserBalance();
@@ -33,16 +37,78 @@ export default function WalletModal() {
   useEffect(() => {
     const detect = () => {
       const w = window as any;
+      
+      // Enhanced Tron wallet detection
+      let tronWalletDetected = false;
+      let tronAddr = '';
+      let walletType = '';
+
+      // Check for TronLink
       if (w.tronWeb && w.tronWeb.defaultAddress && w.tronWeb.defaultAddress.base58) {
-        setHasTronLink(true);
-        setTronAddress(w.tronWeb.defaultAddress.base58 || '');
+        tronWalletDetected = true;
+        tronAddr = w.tronWeb.defaultAddress.base58;
+        walletType = 'TronLink';
       } else if (w.tronLink) {
-        setHasTronLink(true);
-        const addr = w.tronLink?.tronWeb?.defaultAddress?.base58 || w.tronWeb?.defaultAddress?.base58 || '';
-        setTronAddress(addr);
+        tronWalletDetected = true;
+        tronAddr = w.tronLink?.tronWeb?.defaultAddress?.base58 || w.tronWeb?.defaultAddress?.base58 || '';
+        walletType = 'TronLink';
+      }
+      // Check for Klever Wallet
+      else if (w.kleverWeb && w.kleverWeb.defaultAddress && w.kleverWeb.defaultAddress.base58) {
+        tronWalletDetected = true;
+        tronAddr = w.kleverWeb.defaultAddress.base58;
+        walletType = 'Klever';
+      } else if (w.isKlever) {
+        tronWalletDetected = true;
+        const addr = w.kleverWeb?.defaultAddress?.base58 || '';
+        tronAddr = addr;
+        walletType = 'Klever';
+      }
+      // Check for TokenPocket
+      else if (w.tron && w.tron.tronWeb && w.tron.tronWeb.defaultAddress && w.tron.tronWeb.defaultAddress.base58) {
+        tronWalletDetected = true;
+        tronAddr = w.tron.tronWeb.defaultAddress.base58;
+        walletType = 'TokenPocket';
+      }
+      // Check for BitKeep
+      else if (w.bitkeep && w.bitkeep.tronWeb && w.bitkeep.tronWeb.defaultAddress && w.bitkeep.tronWeb.defaultAddress.base58) {
+        tronWalletDetected = true;
+        tronAddr = w.bitkeep.tronWeb.defaultAddress.base58;
+        walletType = 'BitKeep';
+      }
+      // Check for Trust Wallet (mobile)
+      else if (w.trustwallet && w.trustwallet.tronWeb && w.trustwallet.tronWeb.defaultAddress && w.trustwallet.tronWeb.defaultAddress.base58) {
+        tronWalletDetected = true;
+        tronAddr = w.trustwallet.tronWeb.defaultAddress.base58;
+        walletType = 'Trust Wallet';
+      }
+      // Generic tronWeb detection
+      else if (w.tronWeb && w.tronWeb.ready && w.tronWeb.defaultAddress && w.tronWeb.defaultAddress.base58) {
+        tronWalletDetected = true;
+        tronAddr = w.tronWeb.defaultAddress.base58;
+        walletType = 'TRON Web';
+      }
+
+      setHasTronLink(tronWalletDetected);
+      setTronAddress(tronAddr);
+      setTronWalletType(walletType);
+
+      // MetaMask/BSC detection
+      if (w.ethereum && w.ethereum.isMetaMask) {
+        setHasMetaMask(true);
+        // Try to get current account
+        w.ethereum.request({ method: 'eth_accounts' }).then((accounts: string[]) => {
+          if (accounts.length > 0) {
+            setBscAddress(accounts[0]);
+          } else {
+            setBscAddress('');
+          }
+        }).catch(() => {
+          setBscAddress('');
+        });
       } else {
-        setHasTronLink(false);
-        setTronAddress('');
+        setHasMetaMask(false);
+        setBscAddress('');
       }
     };
 
@@ -50,6 +116,15 @@ export default function WalletModal() {
     const onLoad = () => setTimeout(detect, 500);
     window.addEventListener('tronLink#initialized', detect as EventListener);
     window.addEventListener('load', onLoad as EventListener);
+    
+    // Listen for MetaMask account changes
+    const w = window as any;
+    if (w.ethereum) {
+      w.ethereum.on('accountsChanged', (accounts: string[]) => {
+        setBscAddress(accounts.length > 0 ? accounts[0] : '');
+      });
+    }
+    
     const poll = setInterval(detect, 2000);
     return () => {
       window.removeEventListener('tronLink#initialized', detect as EventListener);
@@ -58,34 +133,157 @@ export default function WalletModal() {
     };
   }, []);
 
+  const connectBsc = async () => {
+    const w = window as any;
+    try {
+      setBscConnecting(true);
+      if (!w.ethereum || !w.ethereum.isMetaMask) {
+        toast.error(t('wallet.installMetamask') || 'Please install MetaMask');
+        return;
+      }
+
+      // Request account access
+      const accounts = await w.ethereum.request({ method: 'eth_requestAccounts' });
+      
+      if (accounts.length > 0) {
+        setBscAddress(accounts[0]);
+        setHasMetaMask(true);
+        
+        // Try to switch to BSC network
+        try {
+          await w.ethereum.request({
+            method: 'wallet_switchEthereumChain',
+            params: [{ chainId: '0x38' }], // BSC Mainnet
+          });
+        } catch (switchError: any) {
+          // This error code indicates that the chain has not been added to MetaMask
+          if (switchError.code === 4902) {
+            try {
+              await w.ethereum.request({
+                method: 'wallet_addEthereumChain',
+                params: [
+                  {
+                    chainId: '0x38',
+                    chainName: 'BNB Smart Chain',
+                    nativeCurrency: {
+                      name: 'BNB',
+                      symbol: 'BNB',
+                      decimals: 18,
+                    },
+                    rpcUrls: ['https://bsc-dataseed.binance.org/'],
+                    blockExplorerUrls: ['https://bscscan.com/'],
+                  },
+                ],
+              });
+            } catch (addError) {
+              console.error('Error adding BSC network:', addError);
+            }
+          }
+        }
+        
+        toast.success(t('wallet.bscConnected') || 'BSC wallet connected');
+      } else {
+        toast.error(t('wallet.bscAuthRequired') || 'Please authorize MetaMask');
+      }
+    } catch (err: any) {
+      console.error('BSC connect error', err);
+      toast.error(err?.message || t('wallet.bscConnectError') || 'Failed to connect BSC wallet');
+    } finally {
+      setBscConnecting(false);
+    }
+  };
+
   const connectTron = async () => {
     const w = window as any;
     try {
       setTronConnecting(true);
+      
+      let connected = false;
+      let addr = '';
+
+      // Try TronLink first
       if (w.tronLink && typeof w.tronLink.request === 'function') {
         await w.tronLink.request({ method: 'tron_requestAccounts' });
-      } else if (w.tronWeb && typeof w.tronWeb.request === 'function') {
+        await new Promise((res) => setTimeout(res, 800));
+        addr = w.tronWeb?.defaultAddress?.base58 || w.tronLink?.tronWeb?.defaultAddress?.base58 || w.tronWeb?.address?.base58 || '';
+        if (addr) {
+          setTronWalletType('TronLink');
+          connected = true;
+        }
+      }
+      // Try Klever Wallet
+      else if (w.kleverWeb && typeof w.kleverWeb.request === 'function') {
+        await w.kleverWeb.request({ method: 'tron_requestAccounts' });
+        await new Promise((res) => setTimeout(res, 800));
+        addr = w.kleverWeb?.defaultAddress?.base58 || '';
+        if (addr) {
+          setTronWalletType('Klever');
+          connected = true;
+        }
+      }
+      // Try TokenPocket
+      else if (w.tron && w.tron.tronWeb && typeof w.tron.tronWeb.request === 'function') {
+        await w.tron.tronWeb.request({ method: 'tron_requestAccounts' });
+        await new Promise((res) => setTimeout(res, 800));
+        addr = w.tron.tronWeb?.defaultAddress?.base58 || '';
+        if (addr) {
+          setTronWalletType('TokenPocket');
+          connected = true;
+        }
+      }
+      // Try BitKeep
+      else if (w.bitkeep && w.bitkeep.tronWeb && typeof w.bitkeep.tronWeb.request === 'function') {
+        await w.bitkeep.tronWeb.request({ method: 'tron_requestAccounts' });
+        await new Promise((res) => setTimeout(res, 800));
+        addr = w.bitkeep.tronWeb?.defaultAddress?.base58 || '';
+        if (addr) {
+          setTronWalletType('BitKeep');
+          connected = true;
+        }
+      }
+      // Try Trust Wallet
+      else if (w.trustwallet && w.trustwallet.tronWeb && typeof w.trustwallet.tronWeb.request === 'function') {
+        await w.trustwallet.tronWeb.request({ method: 'tron_requestAccounts' });
+        await new Promise((res) => setTimeout(res, 800));
+        addr = w.trustwallet.tronWeb?.defaultAddress?.base58 || '';
+        if (addr) {
+          setTronWalletType('Trust Wallet');
+          connected = true;
+        }
+      }
+      // Generic tronWeb
+      else if (w.tronWeb && typeof w.tronWeb.request === 'function') {
         await w.tronWeb.request({ method: 'tron_requestAccounts' });
-      } else {
-        toast.error(t('wallet.installTronlink') || 'Please install TronLink');
-        return;
+        await new Promise((res) => setTimeout(res, 800));
+        addr = w.tronWeb?.defaultAddress?.base58 || '';
+        if (addr) {
+          setTronWalletType('TRON Web');
+          connected = true;
+        }
       }
 
-      // small delay to allow provider to populate address
-      await new Promise((res) => setTimeout(res, 800));
-      const addr = w.tronWeb?.defaultAddress?.base58 || w.tronLink?.tronWeb?.defaultAddress?.base58 || w.tronWeb?.address?.base58 || '';
-      if (addr) {
+      if (connected && addr) {
         setTronAddress(addr);
         setHasTronLink(true);
-        toast.success(t('wallet.tronConnected') || 'Tron wallet connected');
+        toast.success(`${tronWalletType || 'TRON wallet'} connected`);
       } else {
-        setHasTronLink(!!(w.tronLink || w.tronWeb));
-        setTronAddress('');
-        toast.error(t('wallet.tronAuthRequired') || 'Please authorize the site in TronLink');
+        // Check which wallets are available but not connected
+        const availableWallets = [];
+        if (w.tronLink) availableWallets.push('TronLink');
+        if (w.kleverWeb || w.isKlever) availableWallets.push('Klever');
+        if (w.tron?.tronWeb) availableWallets.push('TokenPocket');
+        if (w.bitkeep?.tronWeb) availableWallets.push('BitKeep');
+        if (w.trustwallet?.tronWeb) availableWallets.push('Trust Wallet');
+        
+        if (availableWallets.length > 0) {
+          toast.error(`Please authorize ${availableWallets.join(', ')}`);
+        } else {
+          toast.error(t('wallet.installTronlink') || 'Please install a TRON wallet (TronLink, Klever, TokenPocket, etc.)');
+        }
       }
     } catch (err: any) {
       console.error('Tron connect error', err);
-      toast.error(err?.message || t('wallet.tronConnectError') || 'Failed to connect Tron wallet');
+      toast.error(err?.message || t('wallet.tronConnectError') || 'Failed to connect TRON wallet');
     } finally {
       setTronConnecting(false);
     }
@@ -249,33 +447,113 @@ export default function WalletModal() {
                   BNB Chain (BEP20)
                 </Button>
               </div>
-              {network === 'trx' && (
+              {network === 'bsc' && (
                 <div className="mt-2">
-                  {hasTronLink ? (
+                  {hasMetaMask ? (
                     <div className="flex items-center gap-2">
                       <Input
                         readOnly
-                        value={tronAddress || t('wallet.tronNotAuthorized') || ''}
+                        value={bscAddress || t('wallet.bscNotConnected') || ''}
                         className="bg-[#0f1218] border-[#2a3142] text-white font-mono text-xs"
                       />
-                      {tronAddress && (
+                      {bscAddress && (
                         <Button
                           size="icon"
                           variant="outline"
                           className="border-[#2a3142] hover:bg-[#2a3142]"
                           onClick={() => {
-                            navigator.clipboard.writeText(tronAddress);
+                            navigator.clipboard.writeText(bscAddress);
                             toast.success(t('wallet.addressCopied'));
                           }}
                         >
                           <Copy className="h-4 w-4" />
                         </Button>
                       )}
+                      {!bscAddress && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="border-[#2a3142] hover:bg-[#2a3142] text-yellow-500"
+                          onClick={connectBsc}
+                          disabled={bscConnecting}
+                        >
+                          {bscConnecting ? (
+                            <Loader2 className="h-4 w-4 animate-spin" />
+                          ) : (
+                            'Connect'
+                          )}
+                        </Button>
+                      )}
                     </div>
                   ) : (
                     <p className="text-sm text-yellow-500">
-                      {t('wallet.installTronlink') || 'Please install TronLink to deposit TRX/TRC20 tokens'}
+                      {t('wallet.installMetamask') || 'Please install MetaMask to deposit BNB/BEP20 tokens'}
                     </p>
+                  )}
+                </div>
+              )}
+              {network === 'trx' && (
+                <div className="mt-2">
+                  {hasTronLink ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center gap-2">
+                        <Input
+                          readOnly
+                          value={tronAddress || t('wallet.tronNotAuthorized') || ''}
+                          placeholder={tronWalletType ? `${tronWalletType} not connected` : 'TRON wallet not connected'}
+                          className="bg-[#0f1218] border-[#2a3142] text-white font-mono text-xs"
+                        />
+                        {tronAddress && (
+                          <Button
+                            size="icon"
+                            variant="outline"
+                            className="border-[#2a3142] hover:bg-[#2a3142]"
+                            onClick={() => {
+                              navigator.clipboard.writeText(tronAddress);
+                              toast.success(t('wallet.addressCopied'));
+                            }}
+                          >
+                            <Copy className="h-4 w-4" />
+                          </Button>
+                        )}
+                        {!tronAddress && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="border-[#2a3142] hover:bg-[#2a3142] text-red-500"
+                            onClick={connectTron}
+                            disabled={tronConnecting}
+                          >
+                            {tronConnecting ? (
+                              <Loader2 className="h-4 w-4 animate-spin" />
+                            ) : (
+                              'Connect'
+                            )}
+                          </Button>
+                        )}
+                      </div>
+                      {tronWalletType && (
+                        <p className="text-xs text-gray-400">
+                          Connected via: {tronWalletType}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <p className="text-sm text-yellow-500">
+                        {t('wallet.installTronlink') || 'Please install a TRON wallet to deposit TRX/TRC20 tokens'}
+                      </p>
+                      <div className="text-xs text-gray-400 space-y-1">
+                        <p>Supported wallets:</p>
+                        <ul className="list-disc list-inside space-y-1">
+                          <li>TronLink (Browser Extension)</li>
+                          <li>Klever Wallet (Browser/Mobile)</li>
+                          <li>TokenPocket (Browser/Mobile)</li>
+                          <li>BitKeep (Browser/Mobile)</li>
+                          <li>Trust Wallet (Mobile)</li>
+                        </ul>
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
